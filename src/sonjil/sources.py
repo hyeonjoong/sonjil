@@ -48,9 +48,9 @@ def sessions(transcripts: list[Path]) -> tuple[list[Pair], list[str]]:
         raw += found
         notes += more
     names: dict[str, str] = {}
-    for path, _, _ in raw:
+    for path in dict.fromkeys(path for path, _, _ in raw):
         name = Path(path).name
-        names[path] = name if names.get(path) or name not in names.values() else path
+        names[path] = name if name not in names.values() else path
     notes = [f"{len(notes)} file(s) the agent wrote are gone or cannot be read, so their last version was not compared."] if notes else []
     return [Pair(names[path], a, b, Path(path).suffix.lower()) for path, a, b in raw if (path, b) not in written], notes
 
@@ -64,7 +64,7 @@ def _session(transcript: Path, written: set[tuple[str, str]]) -> tuple[list[tupl
     last: dict[str, str] = {}
     pairs, notes = [], []
     try:
-        lines = transcript.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = transcript.read_text(encoding="utf-8", errors="replace").split("\n")  # not splitlines, which also cuts at U+2028 inside a text
     except OSError as e:
         raise SonjilError(f"{transcript} cannot be read: {e.strerror or e}") from None
 

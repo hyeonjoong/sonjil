@@ -7,6 +7,7 @@ import zipfile
 import zlib
 from bisect import bisect_right
 from dataclasses import dataclass
+from functools import lru_cache
 from itertools import accumulate
 from pathlib import Path
 from xml.etree import ElementTree
@@ -79,9 +80,15 @@ ABBREV = re.compile(r"\b(?:e\.g|i\.e|etc|vs|Dr|Mr|Mrs|Ms|Prof|Fig|No|al|approx)\
 STOP = re.compile(r"(?<![.!?\u2026])[.!?\u2026]+[\"'\u201d\u2019)\]*]*\s+")
 
 
+DATE = re.compile(r"(?<!\d)\d{4}\. ?\d{1,2}\.(?: ?\d{1,2}\.)?(?!\d)")  # 2027. 1. 15. as Koreans write it
+
+
 def sentences(text: str) -> list[str]:
     out, start = [], 0
+    dates = {i for d in DATE.finditer(text) for i in range(d.start(), d.end())}
     for m in STOP.finditer(text):
+        if m.start() in dates:
+            continue
         tail = text[max(start, m.end() - 20) : m.end()].strip()
         if ABBREV.search(tail) or re.search(r"(?:^|\s)[A-Z]\.$", tail) or text[m.end() : m.end() + 1].islower():
             continue
@@ -153,7 +160,8 @@ HANGUL = "\uac00-\ud7a3"
 WORD = re.compile(rf"[A-Za-z]+(?:['-][A-Za-z]+)*|[{HANGUL}]+")
 KO_ENDINGS = sorted(
     "하겠습니다 하였습니다 하십시오 하겠다 하였다 하세요 하지 하도록 "
-    "했습니다 합니다 했어요 해요 했다 한다 하다 하여 하고 하는 하며 하면 하기 해서 한 할 함 해 됐습니다 되었습니다 됩니다 됐어요 돼요 됐다 되었다 된다 되다 되는 되어 되고 된 될 됨 "
+    "했습니다 합니다 했어요 해요 했다 한다 하다 하여 하고 하는 하며 하면 하기 해서 해야 하면서 하려고 하려면 하거나 했고 했으며 했던 "
+    "한 할 함 해 됐습니다 되었습니다 됩니다 됐어요 돼요 됐다 되었다 된다 되다 되는 되어 되고 된 될 됨 "
     "에서는 으로는 에서 에게 으로 까지 부터 이며 이고 입니다 이에요 예요 이다 습니다 어요 아요 다 을 를 은 는 이 가 의 에 로 와 과 도 만".split(),
     key=len, reverse=True)
 EN_ENDINGS = ("ing", "ed", "es", "s", "e")
@@ -165,6 +173,7 @@ class Word:
     stem: str
 
 
+@lru_cache(maxsize=50_000)
 def stem(w: str) -> str:
     w = w.lower()
     if re.match(rf"[{HANGUL}]", w):
@@ -196,12 +205,13 @@ def stem_regex(stems: list[str]) -> str:
 
 
 # Numbers
-UNIT = {"천": 1e3, "만": 1e4, "억": 1e8, "조": 1e12, "k": 1e3, "m": 1e6, "bn": 1e9, "%": 1, "퍼센트": 1, "percent": 1}
+UNIT = {"십": 10, "백": 100, "천": 1e3, "만": 1e4, "억": 1e8, "조": 1e12, "k": 1e3, "m": 1e6, "bn": 1e9, "%": 1, "퍼센트": 1, "percent": 1}
 CUR = "$\u20ac\u00a3\u20a9"
 _ONE = r"\d+(?:,\d{3})*(?:\.\d+)?"
+_KO = r"(?:천[조억만]?|[십백](?:[조억만]|(?=[\s\d원명개]|$))|[조억만])"  # 5천만, 3백만, 2천5백만
 NUMBER = re.compile(
     rf"(?P<literal>(?<![\w.])\d+(?:[-./:]\d+){{2,}})|(?P<sign>(?<![\w)])[-\u2212])?(?:(?P<cur>[{CUR}])(?P<sign2>-)?)?"
-    rf"(?P<big>{_ONE}\s?[조억만천](?:\s?{_ONE}\s?[억만천])*|{_ONE}(?:\s?(?:%|percent\b|퍼센트)|(?:k|m|bn)\b)?)", re.I)
+    rf"(?P<big>{_ONE}\s?{_KO}(?:\s?{_ONE}\s?{_KO})*|{_ONE}(?:\s?(?:%|percent\b|퍼센트)|(?:k|m|bn)\b)?)", re.I)
 SPELLED = {w: float(i) for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
 
 
@@ -212,11 +222,17 @@ def numbers(text: str) -> list[tuple[str, object]]:
         if m["literal"]:
             out.append((m[0], m[0]))
             continue
-        total, percent = 0.0, False
-        for n, u in re.findall(rf"({_ONE})\s?(조|억|만|천|%|percent|퍼센트|bn|k|m)?", m["big"], re.I):
+        total, part, percent = 0.0, 0.0, False  # part: what still waits for its 만 or 억, as the 2천 in 2천5백만
+        for n, u in re.findall(rf"({_ONE})\s?({_KO}|%|percent|퍼센트|bn|k|m)?", m["big"], re.I):
+            if u and u[0] in "십백천조억만":
+                part += float(n.replace(",", "")) * (UNIT[u[0]] if u[0] in "십백천" else 1)
+                if u[-1] in "조억만":
+                    total, part = total + part * UNIT[u[-1]], 0.0
+                continue
             metres = u == "m" and not m["cur"]  # 5m is a length, $5m and 5M are millions
             total += float(n.replace(",", "")) * (1 if metres else UNIT.get(u.lower(), 1))
             percent = percent or u.lower() in ("%", "percent", "퍼센트")
+        total += part
         if m["sign"] or m["sign2"]:
             total = -total
         out.append((m[0].strip(), (total, "%" if percent else "")))

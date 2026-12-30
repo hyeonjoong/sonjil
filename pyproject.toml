@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sonjil"
-version = "0.1.0"
+version = "0.1.1"
 description = "Learns writing and code style rules from the way you correct an agent's drafts by hand."
 readme = "README.md"
 license = "MIT"

@@ -58,7 +58,11 @@ def load_pairs(root: Path = Path(".")) -> list[Pair]:
 
 
 def add_pairs(old: list[Pair], new: list[Pair]) -> list[Pair]:
-    """All pairs seen so far. The same draft of the same document counts once, with its newest edited version."""
+    """All pairs seen so far. The same draft of the same document counts once, with its newest edited version.
+
+    A kept pair that comes again under another name (first as two files, then with its folder) counts once too."""
+    again = {(p.draft, p.final) for p in new}
+    old = [p for p in old if (p.draft, p.final) not in again]
     return list({(p.name, p.draft): p for p in old + new}.values())[-MOST_PAIRS:]
 
 

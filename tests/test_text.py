@@ -11,6 +11,7 @@ from sonjil.text import SonjilError, ending, numbers, read, sentences, stem, uni
     ("1,000", (1000.0, "")), ("1000", (1000.0, "")), ("3만", (30000.0, "")), ("3만 5천", (35000.0, "")), ("1억 2,000만", (120000000.0, "")),
     ("-$1,200", (-1200.0, "")), ("$-1,200", (-1200.0, "")), ("12%", (12.0, "%")), ("12 percent", (12.0, "%")), ("3.5", (3.5, "")), ("5k", (5000.0, "")),
     ("5m", (5.0, "")), ("$5m", (5000000.0, "")),
+    ("5천만", (50000000.0, "")), ("3백만", (3000000.0, "")), ("2천5백만", (25000000.0, "")), ("1억 5천만", (150000000.0, "")), ("3천", (3000.0, "")), ("3백", (300.0, "")), ("19백신", (19.0, "")),
 ])
 def test_one_number(text, value):
     assert [v for _, v in numbers(f"about {text} here")] == [value]
@@ -22,6 +23,8 @@ def test_ranges_dates_and_versions():
 
 
 def test_sentences_keep_abbreviations_together():
+    assert sentences("회의는 2027. 1. 15. 오후에 합니다. 끝입니다.") == ["회의는 2027. 1. 15. 오후에 합니다.", "끝입니다."]
+    assert sentences("It opened in 2024. 3 people came.") == ["It opened in 2024.", "3 people came."]
     assert sentences("Dr. Kim came. See e.g. The Hill. Done!") == ["Dr. Kim came.", "See e.g. The Hill.", "Done!"]
 
 
@@ -34,7 +37,7 @@ def test_stems_join_forms():
     assert {stem(w) for w in ("utilize", "utilizes", "utilized", "Utilizing")} == {"utiliz"}
     assert {stem(w) for w in ("use", "uses", "used", "using")} == {"use"}
     assert stem("us") == "us"
-    assert {stem(w) for w in ("활용을", "활용하여", "활용합니다")} == {"활용"}
+    assert {stem(w) for w in ("활용을", "활용하여", "활용합니다", "활용해야", "활용하면서", "활용했고")} == {"활용"}
 
 
 @pytest.mark.parametrize("text, kind", [
@@ -128,3 +131,11 @@ def test_unreadable_files_are_named(tmp_path):
         read(tmp_path / "none.md")
     with pytest.raises(SonjilError, match="sonjil reads"):
         read(tmp_path / "a.pdf")
+
+
+def test_a_long_rewritten_document_takes_seconds():
+    old, new = (". ".join(f"The {x[i % 7]} team {x[i % 5]} moved part {i} of the {x[i % 3]} wall near the {x[i % 6]} gate" for i in range(1000)) + "."
+                for x in (["red", "blue", "green", "old", "new", "tall", "wet"], ["pump", "shed", "map", "lamp", "bell", "rope", "cart"]))
+    t = time.process_time()
+    kept, _ = align(units(old), units(new))
+    assert len(kept) > 900 and time.process_time() - t < 30

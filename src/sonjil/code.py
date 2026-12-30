@@ -41,7 +41,7 @@ class Code:
             self.tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
         except (SyntaxError, ValueError, tokenize.TokenError, RecursionError) as e:
             raise SonjilError(f"{name} is not valid Python, so it was left out ({type(e).__name__}).") from None
-        self.lines = text.splitlines()
+        self.lines = re.split(r"\r\n|\r|\n", text)  # as Python counts lines, so not at a form feed
         self.names = [t.string for t in self.tokens if t.type == tokenize.NAME]
         self.functions = {_same(n.name): n for n in ast.walk(self.tree) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)}
         self.modules = {n.module or "" for n in ast.walk(self.tree) if isinstance(n, ast.ImportFrom)} | {a.name for n in ast.walk(self.tree) if isinstance(n, ast.Import) for a in n.names}

@@ -12,24 +12,27 @@ MOVED = 0.65  # stricter, since a sentence that moved can be compared with every
 BIG = 100_000  # above this many combinations a long run of changed sentences is paired window by window
 WINDOW = 80
 
-Bag = tuple[Counter, Counter, int, int]
+Bag = tuple[frozenset, frozenset]  # words and pairs of letters
+
+
+def _several(items) -> frozenset:
+    """A set that keeps repeats apart: the second "the" is ("the", 1). Comparing two sets is much faster than two counters."""
+    return frozenset(x if not k else (x, k) for x, n in Counter(items).items() for k in range(n))
 
 
 def _bag(us: list[Unit]) -> Bag:
     text = " ".join(u.text for u in us)
     low = "".join(text.lower().split())
-    w, c = Counter(w.stem for w in words(text)), Counter(low[i : i + 2] for i in range(len(low) - 1))
-    return w, c, w.total(), c.total()
+    return _several(w.stem for w in words(text)), _several(low[i : i + 2] for i in range(len(low) - 1))
 
 
-def _dice(a: Counter, b: Counter, n: int) -> float:
-    if len(a) > len(b):
-        a, b = b, a
-    return 2 * sum(min(v, b[k]) for k, v in a.items() if k in b) / n if n else 0.0
+def _score(shared_words: int, shared_letters: int, a: Bag, b: Bag) -> float:
+    w, c = len(a[0]) + len(b[0]), len(a[1]) + len(b[1])
+    return max(2 * shared_words / w if w else 0.0, 0.9 * (2 * shared_letters / c) if c else 0.0)
 
 
 def _alike(a: Bag, b: Bag) -> float:
-    return max(_dice(a[0], b[0], a[2] + b[2]), 0.9 * _dice(a[1], b[1], a[3] + b[3]))
+    return _score(len(a[0] & b[0]), len(a[1] & b[1]), a, b)
 
 
 def similarity(a: list[Unit], b: list[Unit]) -> float:
@@ -49,7 +52,8 @@ def _block(a: list[Unit], b: list[Unit]) -> list[Group]:
     back: list[list[tuple[int, int]]] = [[(0, 0)] * (m + 1) for _ in range(n + 1)]
     bags_a = {(i, k): _bag(a[i : i + k]) for i in range(n) for k in (1, 2) if i + k <= n}
     bags_b = {(j, k): _bag(b[j : j + k]) for j in range(m) for k in (1, 2, 3) if j + k <= m}
-    one = [[_alike(bags_a[i, 1], bags_b[j, 1]) for j in range(m)] for i in range(n)]
+    both = [[(len(bags_a[i, 1][0] & bags_b[j, 1][0]), len(bags_a[i, 1][1] & bags_b[j, 1][1])) for j in range(m)] for i in range(n)]
+    one = [[_score(*both[i][j], bags_a[i, 1], bags_b[j, 1]) for j in range(m)] for i in range(n)]
     for i in range(n + 1):
         for j in range(m + 1):
             if i and best[i - 1][j] >= best[i][j]:
@@ -62,7 +66,14 @@ def _block(a: list[Unit], b: list[Unit]) -> list[Group]:
                 parts = [one[p][q] for p in range(i - x, i) for q in range(j - y, j)]
                 if x + y > 2 and (min(parts) < 0.1 or max(parts) > 0.9):
                     continue  # a piece has nothing in common with the whole, or is the whole
-                s = one[i - 1][j - 1] if x + y == 2 else _alike(bags_a[i - x, x], bags_b[j - y, y])
+                if x + y == 2:
+                    s = parts[0]
+                else:  # joined sentences share at most what their pieces share, and a pair of letters at each joint
+                    cells = [both[p][q] for p in range(i - x, i) for q in range(j - y, j)]
+                    most = _score(sum(c[0] for c in cells), sum(c[1] for c in cells) + x + y - 2, bags_a[i - x, x], bags_b[j - y, y]) + 1e-9
+                    if most < SAME or best[i - x][j - y] + (x + y) * most - 0.15 * (x + y - 2) <= best[i][j]:
+                        continue  # cannot win, so the slow comparison is not needed
+                    s = _alike(bags_a[i - x, x], bags_b[j - y, y])
                 gain = (x + y) * s - 0.15 * (x + y - 2)
                 if s >= SAME and best[i - x][j - y] + gain > best[i][j]:
                     best[i][j], back[i][j] = best[i - x][j - y] + gain, (x, y)

@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from sonjil.learn import MARKS, Pair, learn
+from sonjil.code import Code
+from sonjil.learn import HEDGE, MARKS, Pair, learn
 from sonjil.rules import Rule, check_text
 from sonjil.text import stem, stem_regex, words
 
@@ -211,3 +212,17 @@ def test_korean_business_messages_counted_by_hand():
 def test_mixed_new_endings_are_not_called_one_style():
     res = learn(pairs(*[(f"{x} 자료를 봤어요. 새 {x} 문서를 냈어요.", f"{x} 자료를 봤습니다. 새 {x} 문서를 냈다.") for x in ("병원", "정원", "서버")]))
     assert by_id(res)["ending:polite"].rule == "Do not end Korean sentences in the polite style (haeyo)."
+
+
+def test_reported_and_amazon_are_not_hedges():
+    assert HEDGE.findall("아마존에서 샀다. 아마추어 대회다. 부작용이 없는 것으로 보고되었다. 끝난 것으로 보도됐다.") == []
+    assert HEDGE.findall("아마도 맞다. 아마 맞다. 효과가 있는 것으로 보인다. 원인으로 본 것으로 보고 있다.") == ["아마", "아마", "것으로 보", "것으로 보"]
+
+
+def test_the_same_korean_amount_written_another_way_is_not_a_correction():
+    res = learn(pairs(("예산은 5천만 원입니다.", "예산은 5,000만 원입니다."), ("비용은 3백만 원입니다.", "비용은 300만 원입니다."), ("예산은 5천만 원입니다.", "예산은 5천 원입니다.")))
+    assert [d for _, _, d in res.facts] == ["d2"]
+
+
+def test_a_form_feed_does_not_shift_the_lines_of_code():
+    assert Code("a = 1\n\x0c\nmyName = 2\nimport os, sys\n").found["multi_import"] == [("os", 4, "import os, sys")]

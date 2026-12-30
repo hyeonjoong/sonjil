@@ -40,8 +40,9 @@ BLOCK_RULES = {
     "rule": ("horizontal rule", "Do not use horizontal rules."),
     "table": ("table row", "Do not use tables."),
 }
-# "may" only in lower case, since May is a month.
-HEDGE = re.compile(r"\b(?:(?-i:may)|might|could|perhaps|possibly|probably|likely|seems?|appears?|suggests?)\b|수도 있|것으로 보|듯하|듯합|아마|추정|가능성", re.I)
+# "may" only in lower case, since May is a month. Not "것으로 보고되었다" (was reported) and not "아마존".
+HEDGE = re.compile(r"\b(?:(?-i:may)|might|could|perhaps|possibly|probably|likely|seems?|appears?|suggests?)\b"
+                   r"|수도 있|것으로 보(?=[이인일입임여였았며]|고 )|듯하|듯합|아마(?=도?(?![가-힣]))|추정|가능성", re.I)
 STYLES = {"formal": "the formal style (hamnida)", "polite": "the polite style (haeyo)", "plain": "the plain style (handa)", "noun": "noun endings (ham, im)"}
 CALENDAR = set("monday tuesday wednesday thursday friday saturday sunday january february march april june july august september october november december "
                "월요일 화요일 수요일 목요일 금요일 토요일 일요일 오전 오후".split())

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from sonjil.cli import main
+from sonjil.sources import sessions
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 
@@ -153,3 +154,32 @@ def test_runs_at_the_same_time_lose_no_pair():
     assert [p.wait(60) for p in runs] == [0, 0, 0]
     assert len(json.loads(Path(".sonjil/pairs.json").read_text(encoding="utf-8"))["pairs"]) == 3
     assert sorted(f.name for f in Path(".sonjil").iterdir()) == [".gitignore", "pairs.json", "rules.json"]
+
+
+def edits(name, *texts):
+    """A session in which the agent writes a file, and writes it again after somebody edited it."""
+    return [json.dumps({"toolUseResult": {"filePath": str(Path(name).resolve()), "content": new, "originalFile": before}}, ensure_ascii=False) for before, new in texts]
+
+
+def test_session_with_a_line_separator_inside_a_text():
+    Path("a.md").write_text("Stop. Go.\u2028", encoding="utf-8")
+    Path("s.jsonl").write_text("\n".join(edits("a.md", (None, "Stop! Go!"), ("Stop! Go!", "Stop. Go.\u2028"))), encoding="utf-8")
+    assert sessions([Path("s.jsonl")]) == ([], [])  # both versions are the agent's
+
+
+def test_two_files_of_one_name_in_a_session_stay_two_documents():
+    rows = []
+    for d in "ab":
+        Path(d).mkdir()
+        Path(d, "README.md").write_text(d + " three", encoding="utf-8")
+        rows += edits(d + "/README.md", (None, d + " one!"), (d + " one", d + " two!"))
+    Path("s.jsonl").write_text("\n".join(rows), encoding="utf-8")
+    got = sessions([Path("s.jsonl")])[0]
+    assert len(got) == 4 and len({p.name for p in got}) == 2
+
+
+def test_a_pair_given_as_files_and_then_with_its_folder_counts_once(capsys):
+    Path("n.draft.md").write_text("Stop! Go!", encoding="utf-8")
+    Path("n.final.md").write_text("Stop. Go.", encoding="utf-8")
+    assert main(["learn", "n.draft.md", "n.final.md"]) == 0 and main(["learn", "."]) == 0
+    assert capsys.readouterr().out.count("1 document compared.") == 2

@@ -1,0 +1,34 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sonjil"
+version = "0.1.0"
+description = "Learns writing and code style rules from the way you correct an agent's drafts by hand."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Hyeon-Joong Kim" }]
+requires-python = ">=3.11"
+dependencies = []
+keywords = ["agents", "claude-code", "writing-style", "diff", "linter", "korean"]
+classifiers = ["Intended Audience :: Developers", "Programming Language :: Python :: 3", "Topic :: Text Processing"]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-xdist>=3"]
+
+[project.scripts]
+sonjil = "sonjil.cli:main"
+
+[project.urls]
+Source = "https://github.com/hyeonjoong/sonjil"
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "examples", "docs", "README.md", "README.ko.md", "CHANGELOG.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 200
+lint.select = ["E", "F", "I", "B", "UP", "W"]
